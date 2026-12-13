@@ -28,6 +28,12 @@ class Persona(BaseAttributeModel):
     personality: str = ""
     goals: str = ""
     
+    def get_role_description(self) -> str:
+        return self.role or "general assistant"
+
+    def to_prompt_string(self) -> str:
+        return self.description()
+
     def description(self) -> str:
         """Generate a human-readable description."""
         parts = []
@@ -313,6 +319,9 @@ class Context(BaseAttributeModel):
             parts.append(f"Notes: {self.notes}")
         return "\n".join(parts)
     
+    def to_prompt_string(self) -> str:
+        return self.description()
+
     def print(self) -> None:
         """Print the context description."""
         print(f"\n--- Context ---")
