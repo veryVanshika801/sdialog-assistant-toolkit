@@ -57,7 +57,7 @@ class Agent(BaseModel):
         
         # Initialize LLM if model provided
         if self._model is not None:
-            self.llm = get_llm(self._model)
+            self.llm = get_llm(self._model) if isinstance(self._model, str) else self._model
     
     def get_name(self) -> str:
         """Get the agent's name."""
@@ -219,23 +219,37 @@ class Agent(BaseModel):
         return content
     
     def talk_with(
-        self, 
-        other: 'Agent', 
-        max_turns: int = 10, 
+        self,
+        other: 'Agent',
+        max_turns: int = 10,
         keep_bar: bool = True,
         context: Optional[Context] = None
     ) -> Dialog:
-        """Generate a dialogue with another agent."""
-        from sdialog.generators import PersonaDialogGenerator
-        
-        gen = PersonaDialogGenerator(
-            persona_a=self,
-            persona_b=other,
-            context=context or self._context,
-            model=self._model
+        """Run a two-agent conversation, alternating turns."""
+        if max_turns < 1:
+            raise ValueError("max_turns must be at least 1")
+
+        active_context = context or self._context or other._context
+        if active_context is not None:
+            self._context = active_context
+            other._context = active_context
+
+        dialog = Dialog(
+            context=active_context,
+            personas={
+                self.name: {"name": self.persona.name},
+                other.name: {"name": other.persona.name},
+            },
         )
-        return gen.generate(max_turns=max_turns)
-    
+        current = self
+        previous_text = "Start the conversation naturally."
+        for turn_index in range(max_turns):
+            reply = current(previous_text)
+            dialog.add_turn(current.name, str(reply))
+            previous_text = str(reply)
+            current = other if current is self else self
+        return dialog
+
     def dialog_with(
         self, 
         other: 'Agent', 
