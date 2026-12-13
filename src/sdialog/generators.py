@@ -7,9 +7,9 @@ This module provides various dialogue and persona generators.
 from typing import Any, Callable, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 from sdialog.base import BaseModel
-from sdialog.personas import Persona, BasePersona
-from sdialog.agents import Agent
-from sdialog import Dialog, Context, Turn
+from sdialog.personas import Persona
+
+from sdialog.dialog import Dialog, Context, Turn
 from sdialog.util import get_llm
 
 
@@ -114,6 +114,7 @@ class PersonaDialogGenerator(BaseModel):
         ctx = context or self.context
         
         # If both are agents, use their talk_with method
+        from sdialog.agents import Agent
         if isinstance(self.persona_a, Agent) and isinstance(self.persona_b, Agent):
             return self.persona_a.talk_with(self.persona_b, max_turns=max_turns, context=ctx)
         
@@ -237,7 +238,7 @@ class PersonaGenerator(BaseModel):
         
         return template
     
-    def generate(self, n: int = 1) -> Union[BasePersona, List[BasePersona]]:
+    def generate(self, n: int = 1) -> Union[Persona, List[Persona]]:
         """Generate one or more personas."""
         results = []
         for _ in range(n):
