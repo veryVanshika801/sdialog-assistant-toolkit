@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional, Type, TypeVar, Union
 from pydantic import BaseModel as PydanticBaseModel, Field, field_validator
+from .config import config
 
 
 class BaseModel(PydanticBaseModel):
