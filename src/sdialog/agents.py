@@ -13,7 +13,7 @@ from sdialog.base import BaseModel
 from sdialog.personas import Persona
 from sdialog.orchestrators import BaseOrchestrator
 from sdialog.generators import LLMDialogOutput, Turn
-from sdialog import Dialog, Context, Event
+from .dialog import Dialog, Context, Event
 from sdialog.util import get_llm
 
 
