@@ -4,6 +4,8 @@ Utility functions for SDialog.
 Provides common utilities for LLM interaction, text processing, and other helpers.
 """
 
+__version__ = "0.1.0"
+
 import os
 import json
 import random
