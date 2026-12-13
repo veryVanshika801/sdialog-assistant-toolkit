@@ -4,6 +4,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 import sdialog
 from sdialog.agents import Agent
+from sdialog.server import Server
 
 load_dotenv()  # reads your .env file (API key)
 sdialog.config.llm("google:YOUR_MODEL_NAME")  # copy a current model name from AI Studio
@@ -71,3 +72,9 @@ def chat(agent_id: str, data: ChatRequest):
 
     reply = live_agents[agent_id](data.message)
     return {"reply": reply}
+
+
+# Also expose the SDialog Server endpoints
+# Mount the SDialog server app
+sdialog_app = Server.get_app()
+app.mount("/sdialog", sdialog_app)
