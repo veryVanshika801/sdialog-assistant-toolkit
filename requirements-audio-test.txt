@@ -1,0 +1,8 @@
+soundfile
+librosa
+sox
+jams
+pyloudnorm
+pyroomacoustics
+huggingface_hub[cli]
+dscaper>=1.7.7
