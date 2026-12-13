@@ -1,109 +1,130 @@
-"""
-Evaluation module for SDialog.
+"""Evaluation tools for SDialog conversations.
 
-This module provides various evaluation metrics for dialogues.
+This module contains small deterministic evaluators and optional embedding
+helpers. Model-backed judging is deliberately kept explicit: a placeholder
+must never be mistaken for a real LLM evaluation.
 """
-
 from typing import Any, Callable, Dict, List, Optional
 import numpy as np
-from pydantic import BaseModel
-from sdialog import Dialog, Turn
-from sdialog.base import BaseModel
+
+from ..base import BaseModel
+from ..dialog import Dialog
+from .base import BaseDialogScore, BaseDialogFlowScore, BaseLLMJudge
+
+try:
+    from sentence_transformers import SentenceTransformer
+except ImportError:
+    SentenceTransformer = None
+
+
+def _normalise(values: np.ndarray) -> np.ndarray:
+    values = np.asarray(values, dtype=float).ravel()
+    values = np.clip(values, 0.0, None)
+    total = float(values.sum())
+    if total == 0.0:
+        return np.full(values.shape, 1.0 / max(len(values), 1))
+    return values / total
 
 
 def _cs_divergence(p: np.ndarray, q: np.ndarray) -> float:
-    """Calculate CS divergence between two distributions."""
-    # Avoid division by zero
-    p = np.clip(p, 1e-10, None)
-    q = np.clip(q, 1e-10, None)
-    return float(np.sum(p * np.log(p / q)))
+    """Return the non-negative Cauchy-Schwarz divergence of two vectors."""
+    p = np.asarray(p, dtype=float).ravel()
+    q = np.asarray(q, dtype=float).ravel()
+    eps = 1e-12
+    pp = float(np.dot(p, p)) + eps
+    qq = float(np.dot(q, q)) + eps
+    pq = float(np.dot(p, q)) + eps
+    return float(max(0.0, -np.log((pq * pq) / (pp * qq))))
 
 
 def _kl_divergence(p: np.ndarray, q: np.ndarray) -> float:
-    """Calculate KL divergence between two distributions."""
-    # Avoid division by zero
-    p = np.clip(p, 1e-10, None)
-    q = np.clip(q, 1e-10, None)
-    return float(np.sum(p * np.log(p / q)))
+    """Calculate KL divergence after treating inputs as distributions."""
+    p = _normalise(p)
+    q = _normalise(q)
+    if p.shape != q.shape:
+        raise ValueError("Both distributions must have the same shape.")
+    mask = p > 0
+    return float(np.sum(p[mask] * np.log(p[mask] / np.clip(q[mask], 1e-12, None))))
 
 
 class LLMJudgeYesNoOutput(BaseModel):
-    """Output from a yes/no LLM judge."""
+    """Structured result returned by a yes/no judge."""
     positive: bool
     reason: str = ""
 
 
+class LLMJudgeYesNo(BaseLLMJudge):
+    """Base yes/no judge contract; subclasses provide the model call."""
+
+    def judge(self, dialog: Dialog) -> LLMJudgeYesNoOutput:
+        raise NotImplementedError("Configure a model-backed judge before using judge().")
+
+    def __call__(self, dialog: Dialog) -> float:
+        return 1.0 if self.judge(dialog).positive else 0.0
+
+
 class SentenceTransformerDialogEmbedder(BaseModel):
-    """Embeds dialogues using SentenceTransformer."""
-    
+    """Convert a dialogue into a sentence-transformer embedding."""
+
     model_name: str = "all-MiniLM-L6-v2"
     mean: bool = True
-    _model: Any = None
-    
-    def __init__(self, **kwargs):
+    model: Any = None
+
+    def __init__(self, **kwargs: Any):
         super().__init__(**kwargs)
-        try:
-            from sentence_transformers import SentenceTransformer
-            self._model = SentenceTransformer(self.model_name)
-        except ImportError:
-            self._model = None
-    
+        if self.model is None:
+            if SentenceTransformer is None:
+                raise ImportError(
+                    "sentence-transformers is required for embeddings. "
+                    "Install the optional dependency or provide a compatible model."
+                )
+            self.model = SentenceTransformer(self.model_name)
+
     def embed(self, dialog: Dialog) -> np.ndarray:
-        """Embed a dialogue into a vector."""
-        if self._model is None:
-            # Return dummy embedding for testing
-            return np.ones(self._model.get_sentence_embedding_dimension() if hasattr(self._model, 'get_sentence_embedding_dimension') else 384)
-        
-        # Combine all turns into text
-        text = " ".join([f"{t.speaker}: {t.text}" for t in dialog.turns])
-        embedding = self._model.encode([text])[0]
-        return embedding
+        texts = [f"{turn.speaker}: {turn.text}" for turn in dialog.turns]
+        if not texts:
+            raise ValueError("Cannot embed an empty dialogue.")
+        vectors = np.asarray(self.model.encode(texts, show_progress_bar=False), dtype=float)
+        return vectors.mean(axis=0) if self.mean else vectors
 
 
-class ReferenceCentroidEmbeddingEvaluator(BaseModel):
-    """Evaluates dialogues by comparing to reference centroid."""
-    
+class ReferenceCentroidEmbeddingEvaluator(BaseDialogScore):
+    """Compare a dialogue embedding with the centroid of reference dialogues."""
+
+    name: str = "reference_centroid_similarity"
     embedder: SentenceTransformerDialogEmbedder
     reference_dialogs: List[Dialog]
-    _centroid: Optional[np.ndarray] = None
-    
-    def __init__(self, embedder: SentenceTransformerDialogEmbedder, reference_dialogs: List[Dialog], **kwargs):
-        super().__init__(**kwargs)
-        self.embedder = embedder
-        self.reference_dialogs = reference_dialogs
-        self._compute_centroid()
-    
-    def _compute_centroid(self) -> None:
-        """Compute the centroid of reference dialogues."""
-        embeddings = [self.embedder.embed(d) for d in self.reference_dialogs]
-        self._centroid = np.mean(embeddings, axis=0)
-    
+    centroid: Any = None
+
+    def __init__(self, embedder: SentenceTransformerDialogEmbedder,
+                 reference_dialogs: List[Dialog], **kwargs: Any):
+        super().__init__(embedder=embedder, reference_dialogs=reference_dialogs, **kwargs)
+        if not reference_dialogs:
+            raise ValueError("At least one reference dialogue is required.")
+        vectors = np.asarray([embedder.embed(item) for item in reference_dialogs])
+        self.centroid = vectors.mean(axis=0)
+
     def __eval__(self, embeddings: np.ndarray) -> float:
-        """Evaluate embeddings against centroid."""
-        if self._centroid is None:
-            return 0.0
-        
-        # Cosine similarity with centroid
-        sims = []
-        for emb in embeddings:
-            dot = np.dot(emb, self._centroid)
-            norm = np.linalg.norm(emb) * np.linalg.norm(self._centroid)
-            if norm > 0:
-                sims.append(dot / norm)
-            else:
-                sims.append(0.0)
-        return float(np.mean(sims))
+        vectors = np.atleast_2d(np.asarray(embeddings, dtype=float))
+        centroid = np.asarray(self.centroid, dtype=float)
+        denom = np.linalg.norm(vectors, axis=1) * np.linalg.norm(centroid)
+        scores = np.divide(vectors @ centroid, denom, out=np.zeros(len(vectors)), where=denom > 0)
+        return float(scores.mean()) if len(scores) else 0.0
+
+    def __call__(self, dialog: Dialog) -> float:
+        return self.__eval__(np.atleast_2d(self.embedder.embed(dialog)))
 
 
 class StatsEvaluator(BaseModel):
-    """Computes statistics over a set of scores."""
-    
-    score_fn: Callable[[Dialog], float]
-    name: str = "score"
-    
+    """Calculate summary statistics for a dialogue-level score function."""
+
+    score_fn: Any
+    name: str = "stats"
+
     def __call__(self, dialogs: List[Dialog]) -> Dict[str, float]:
-        """Compute statistics over dialogues."""
-        scores = [self.score_fn(d) for d in dialogs]
+        if not dialogs:
+            return {"mean": 0.0, "std": 0.0, "min": 0.0, "max": 0.0}
+        scores = np.asarray([self.score_fn(dialog) for dialog in dialogs], dtype=float)
         return {
             "mean": float(np.mean(scores)),
             "std": float(np.std(scores)),
@@ -112,71 +133,58 @@ class StatsEvaluator(BaseModel):
         }
 
 
-class LLMJudgeRealDialog(BaseModel):
-    """LLM-based judge for dialogue realism."""
-    
-    reason: bool = False
-    model: Optional[str] = None
-    
-    def __call__(self, dialog: Dialog) -> float:
-        """Judge if a dialogue is real (1.0) or synthetic (0.0)."""
-        # Placeholder - would call LLM in real implementation
-        return 0.0
-    
-    def judge(self, dialog: Dialog, reason: bool = False) -> LLMJudgeYesNoOutput:
-        """Get detailed judgment with reasoning."""
-        return LLMJudgeYesNoOutput(positive=False, reason="Placeholder")
+class LLMJudgeRealDialog(LLMJudgeYesNo):
+    """Explicit placeholder for a real-vs-synthetic judge.
+
+    This class does not call an LLM yet. Use a configured subclass for real
+    judgments; the current default returns a negative result for transparency.
+    """
+
+    def judge(self, dialog: Dialog) -> LLMJudgeYesNoOutput:
+        return LLMJudgeYesNoOutput(positive=False, reason="No model judge is configured.")
 
 
 class FrequencyEvaluator(BaseModel):
-    """Evaluates frequency of positive judgments."""
-    
-    judge: LLMJudgeRealDialog
+    """Measure the fraction of dialogues receiving a positive judge result."""
+
+    judge: Any
     name: str = "frequency"
-    
+
     def __call__(self, dialogs: List[Dialog]) -> float:
-        """Compute frequency of positive judgments."""
-        positives = sum(1 for d in dialogs if self.judge(d) > 0.5)
-        return positives / len(dialogs) if dialogs else 0.0
+        if not dialogs:
+            return 0.0
+        return float(sum(1 for dialog in dialogs if self.judge(dialog) > 0.5) / len(dialogs))
 
 
 class MeanEvaluator(BaseModel):
-    """Evaluates mean of a score function."""
-    
+    """Calculate the mean of a score function over dialogues."""
+
     score_fn: Any
     name: str = "mean"
-    
+
     def __call__(self, dialogs: List[Dialog]) -> float:
-        """Compute mean score."""
-        scores = [self.score_fn(d) for d in dialogs]
+        scores = [self.score_fn(dialog) for dialog in dialogs]
         return float(np.mean(scores)) if scores else 0.0
 
 
-class LinguisticFeatureScore(BaseModel):
-    """Scores dialogues based on linguistic features."""
-    
-    feature: str  # e.g., "flesch-reading-ease", "gunning-fog"
-    
-    def __call__(self, dialog: Dialog) -> float:
-        """Score a dialogue on the linguistic feature."""
-        # Placeholder implementation
-        import random
-        return random.uniform(-200, 100)
-
-
 class DatasetComparator(BaseModel):
-    """Compares multiple dialogue datasets across evaluators."""
-    
+    """Run each configured evaluator over each named dialogue dataset."""
+
     evaluators: List[Any]
-    
-    def __call__(self, datasets: Dict[str, List[Dialog]]) -> Any:
-        """Compare datasets and return formatted results."""
-        # This would return a table-like object with a plot method
-        # For now, return a simple dict
-        results = {}
-        for name, dialogs in datasets.items():
-            results[name] = {}
+
+    def __call__(self, datasets: Dict[str, List[Dialog]]) -> Dict[str, Dict[str, Any]]:
+        results: Dict[str, Dict[str, Any]] = {}
+        for dataset_name, dialogs in datasets.items():
+            results[dataset_name] = {}
             for evaluator in self.evaluators:
-                if hasattr(evaluator, '__call__'):
-                    results[name][evaluator.name] = evaluator(dialogs)
+                results[dataset_name][getattr(evaluator, "name", evaluator.__class__.__name__)] = evaluator(dialogs)
         return results
+
+
+__all__ = [
+    "BaseDialogScore", "BaseDialogFlowScore", "BaseLLMJudge",
+    "LLMJudgeYesNo", "LLMJudgeYesNoOutput", "LLMJudgeRealDialog",
+    "SentenceTransformerDialogEmbedder", "ReferenceCentroidEmbeddingEvaluator",
+    "StatsEvaluator", "FrequencyEvaluator", "MeanEvaluator", "DatasetComparator",
+    "_cs_divergence", "_kl_divergence", "SentenceTransformer",
+]
