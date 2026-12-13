@@ -115,22 +115,32 @@ class ReferenceCentroidEmbeddingEvaluator(BaseDialogScore):
         return self.__eval__(np.atleast_2d(self.embedder.embed(dialog)))
 
 
+
 class StatsEvaluator(BaseModel):
     """Calculate summary statistics for a dialogue-level score function."""
 
     score_fn: Any
     name: str = "stats"
 
+    def __init__(self, score_fn: Any, **kwargs: Any):
+        super().__init__(score_fn=score_fn, **kwargs)
+
     def __call__(self, dialogs: List[Dialog]) -> Dict[str, float]:
         if not dialogs:
             return {"mean": 0.0, "std": 0.0, "min": 0.0, "max": 0.0}
-        scores = np.asarray([self.score_fn(dialog) for dialog in dialogs], dtype=float)
+
+        scores = np.asarray(
+            [self.score_fn(dialog) for dialog in dialogs],
+            dtype=float
+        )
+
         return {
             "mean": float(np.mean(scores)),
             "std": float(np.std(scores)),
             "min": float(np.min(scores)),
             "max": float(np.max(scores)),
         }
+
 
 
 class LLMJudgeRealDialog(LLMJudgeYesNo):

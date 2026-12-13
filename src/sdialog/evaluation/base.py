@@ -4,7 +4,7 @@ Evaluation is kept separate from generation so the same metrics can be reused
 across generated and reference dialogues.
 """
 from typing import Any, Optional
-from .base import BaseModel
+from ..base import BaseModel
 
 
 class BaseDialogScore(BaseModel):

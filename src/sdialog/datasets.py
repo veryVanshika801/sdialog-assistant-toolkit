@@ -6,7 +6,7 @@ This module provides access to standard dialogue datasets like STAR.
 
 from typing import Any, Dict, List, Optional
 from sdialog.base import BaseModel
-from sdialog import Dialog
+from .dialog import Dialog
 
 
 class STAR(BaseModel):

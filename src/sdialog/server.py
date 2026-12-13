@@ -25,7 +25,7 @@ except ImportError:
     Field = lambda *args, **kwargs: None
     Request = None
 
-from sdialog import Event
+from .dialog import Event
 from sdialog.agents import Agent
 from sdialog.personas import Persona
 
