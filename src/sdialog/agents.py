@@ -51,6 +51,9 @@ class Agent(BaseModel):
         self.response_details = response_details
         self._first_utterances = first_utterances
         self.memory: List[BaseMessage] = []
+        if self.example_dialogs:
+            examples = "\\n\\n".join(dialog.to_prompt_string() for dialog in self.example_dialogs)
+            self.memory.append(SystemMessage(content=f"Example dialogues:\\n{examples}"))
         self.llm = None
         self._seed = None
         self._debug = False
@@ -153,7 +156,7 @@ class Agent(BaseModel):
                         if return_tool_errors:
                             tool_results.append({
                                 "tool_call_id": tool_id,
-                                "output": f"Error: {str(e)}"
+                                "output": f"{type(e).__name__}: {str(e)}"
                             })
                             events.append(Event(
                                 agent=self.name,
