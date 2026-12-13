@@ -6,8 +6,13 @@ Provides base classes for personas, metadata, and other core components.
 
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Optional, Type, TypeVar
-from pydantic import BaseModel, Field, field_validator
+from typing import Any, Dict, Optional, Type, TypeVar, Union
+from pydantic import BaseModel as PydanticBaseModel, Field, field_validator
+
+
+class BaseModel(PydanticBaseModel):
+    """Pydantic base that also permits runtime attributes used by toolkit objects."""
+    model_config = {"extra": "allow", "arbitrary_types_allowed": True}
 
 T = TypeVar("T", bound="BaseAttributeModel")
 
