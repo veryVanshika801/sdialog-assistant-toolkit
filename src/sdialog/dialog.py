@@ -33,7 +33,8 @@ class Event:
     agent: str
     action: str
     content: str
-    timestamp: Union[int, float]
+    timestamp: Union[int, float] = field(default_factory=lambda: datetime.now().timestamp())
+    actionLabel: str = ""
     metadata: Dict[str, Any] = field(default_factory=dict)
     
     def __str__(self) -> str:
@@ -115,7 +116,9 @@ class Dialog:
         instructions: Optional[List[Instruction]] = None,
         context: Optional[Context] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        version: Optional[str] = None
+        version: Optional[str] = None,
+        personas: Optional[Dict[str, Any]] = None,
+        dialogue_details: str = ""
     ):
         self.turns = turns or []
         self.events = events or []
@@ -123,6 +126,8 @@ class Dialog:
         self.context = context or Context()
         self.metadata = metadata or {}
         self.version = version or _get_dynamic_version()
+        self.personas = personas or {}
+        self.dialogue_details = dialogue_details
     
     def __len__(self) -> int:
         return len(self.turns)
@@ -157,6 +162,9 @@ class Dialog:
         self.instructions.append(instruction)
         return instruction
     
+    def to_prompt_string(self) -> str:
+        return self.description()
+
     def description(self, max_turns: Optional[int] = None) -> str:
         """Generate a text description of the dialogue."""
         turns = self.turns[-max_turns:] if max_turns else self.turns
@@ -206,7 +214,9 @@ class Dialog:
                 for instr in self.instructions
             ],
             "context": asdict(self.context),
-            "metadata": self.metadata
+            "metadata": self.metadata,
+            "personas": self.personas,
+            "dialogue_details": self.dialogue_details
         }
     
     def to_json(self, indent: int = 2) -> str:
