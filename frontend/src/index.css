@@ -1,0 +1,25 @@
+
+:root {
+  font-family: 'DM Sans', sans-serif;
+  color: #292139;
+  background: #fffaf0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+#root {
+  min-height: 100vh;
+}
