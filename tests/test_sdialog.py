@@ -1,6 +1,9 @@
 import csv
 import os
+import subprocess
+import sys
 
+import sdialog
 from sdialog.config import config
 from sdialog import Dialog, Turn, Event, Instruction, _get_dynamic_version, Context
 
@@ -35,6 +38,13 @@ def test_dialog_serialization_and_str():
     assert "turns" in json_obj
     assert dialog.description().startswith("A: Hi")
     assert str(dialog) == dialog.description()
+
+
+def test_dialog_from_json():
+    dialog = Dialog(turns=[Turn(speaker="A", text="Hi"), Turn(speaker="B", text="Hello")])
+    loaded = Dialog.from_json(dialog.json(string=True))
+    assert isinstance(loaded, Dialog)
+    assert [(t.speaker, t.text) for t in loaded.turns] == [("A", "Hi"), ("B", "Hello")]
 
 
 def test_dialog_to_file_and_from_file(tmp_path):
@@ -167,15 +177,17 @@ def test_set_persona_generator_prompt():
     assert config["prompts"]["persona_generator"] == rel_path
 
 
-def test_set_dialog_generator_prompt():
+def test_set_dialog_generator_prompt(monkeypatch):
     from sdialog.config import config, set_dialog_generator_prompt
+    monkeypatch.setitem(config["prompts"], "dialog_generator", config["prompts"]["dialog_generator"])  # Restored after
     rel_path = "../prompts/test_dialog.j2"
     set_dialog_generator_prompt(rel_path)
     assert config["prompts"]["dialog_generator"] == rel_path
 
 
-def test_set_persona_agent_prompt():
+def test_set_persona_agent_prompt(monkeypatch):
     from sdialog.config import config, set_persona_agent_prompt
+    monkeypatch.setitem(config["prompts"], "persona_agent", config["prompts"]["persona_agent"])  # Restored after
     rel_path = "../prompts/test_agent.j2"
     set_persona_agent_prompt(rel_path)
     assert config["prompts"]["persona_agent"] == rel_path
@@ -275,3 +287,16 @@ def test_context_print(capsys):
     assert "location" in out.lower()
     assert "Lab" in out
     assert "Study" in out
+
+
+def test_import_logs_info_only_for_sdialog():
+    # In a fresh process, since pytest sets up logging itself. The process imports the same sdialog as pytest,
+    # which may not be installed (pytest finds it through its pythonpath setting)
+    code = ("import logging, sdialog; "
+            "print(logging.getLogger('sdialog.util').isEnabledFor(logging.INFO), "
+            "logging.getLogger('httpx2').isEnabledFor(logging.INFO))")
+    src = os.path.dirname(os.path.dirname(sdialog.__file__))
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [src, os.environ.get("PYTHONPATH")]))}
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["True", "False"]

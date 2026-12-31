@@ -6,7 +6,7 @@
 
 
 SDialog: A Python Toolkit for End-to-End Dialogue Generation, Agent Building, Simulation, and Evaluation
-=======================================================================================================
+========================================================================================================
 
 SDialog is an MIT-licensed open-source toolkit for building, simulating, and evaluating LLM-based conversational agents end-to-end. It aims to bridge **agent construction → dialog generation → evaluation → (optionally) interpretability** in a single reproducible workflow, so you can generate reliable, controllable dialog systems or data at scale.
 
@@ -51,15 +51,6 @@ Installation
    .. code-block:: bash
    
        pip install sdialog[audio]
-
-Alternatively, a ready-to-use Apptainer image (.sif) with SDialog and all dependencies is available on `Hugging Face <https://huggingface.co/datasets/sdialog/apptainer/resolve/main/sdialog.sif>`_.
-
-.. code-block:: bash
-
-    apptainer exec --nv sdialog.sif python3 -c "import sdialog; print(sdialog.__version__)"
-
-.. note::
-   This Apptainer image also has the Ollama server preinstalled.
 
 
 🏁 Quickstart Tour
@@ -131,7 +122,7 @@ Here's a short, hands-on example: a support agent helps a customer disputing a d
    - Personas and context can be `automatically generated <https://sdialog.readthedocs.io/en/latest/sdialog/index.html#attribute-generators>`_ (e.g. generate different customer profiles!).
 
 .. note::
-   - See `"agents with tools and thoughts" tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/00_overview/7.agents_with_tools_and_thoughts.ipynb>`_ for a more complete example.
+   - See `"agents with tools and thoughts" tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/agents/1.agents_with_tools_and_thoughts.ipynb>`_ for a more complete example.
    - See `Serving Agents via REST API <https://sdialog.readthedocs.io/en/latest/sdialog/index.html#serving-agents>`_ for more details on server options.
 
 
@@ -199,7 +190,7 @@ Score dialogs with built-in metrics and LLM judges, and compare datasets with ag
 
 .. code-block:: python
 
-    from sdialog.evaluation import LLMJudgeRealDialog, LinguisticFeatureScore
+    from sdialog.evaluation import LLMJudgeRealDialog, FleschReadingEaseScore
     from sdialog.evaluation import FrequencyEvaluator, MeanEvaluator
     from sdialog.evaluation import DatasetComparator
 
@@ -207,7 +198,7 @@ Score dialogs with built-in metrics and LLM judges, and compare datasets with ag
     candidate = [...]   # list[Dialog]
 
     judge  = LLMJudgeRealDialog()
-    flesch = LinguisticFeatureScore(feature="flesch-reading-ease")
+    flesch = FleschReadingEaseScore()
 
     comparator = DatasetComparator([
         FrequencyEvaluator(judge, name="Realistic dialog rate"),
@@ -218,7 +209,7 @@ Score dialogs with built-in metrics and LLM judges, and compare datasets with ag
     comparator.plot()
 
 .. tip::
-   See `evaluation tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/00_overview/5.evaluation.ipynb>`_.
+   See `evaluation tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/dialog_generation/5.evaluation.ipynb>`_.
 
 
 Mechanistic Interpretability
@@ -255,34 +246,27 @@ Steering intervention:
     agent_steered("You are an extremely upset assistant")  # Agent "can't get angry anymore" :)
 
 .. tip::
-   See `the tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/00_overview/6.agent%2Binspector_refusal.ipynb>`_ on using SDialog to remove the refusal capability from LLaMA 3.2.
+   See `the tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/interpretability/1.agent%2Binspector_refusal.ipynb>`_ on using SDialog to remove the refusal capability from LLaMA 3.2.
 
 
 Audio Generation
 ^^^^^^^^^^^^^^^^
 
-Convert text dialogs to realistic audio conversations with speech synthesis, voice assignment, and acoustic simulation.
-
-SDialog can transform text dialogs into realistic audio conversations with a simple one-line command:
+Turn any dialog into realistic audio, with ground-truth annotations (who speaks when, what is said):
 
 .. code-block:: python
 
-    from sdialog import Dialog
+    audio = dialog.to_audio()
+    audio.save("my_dialog")  # my_dialog.wav + annotations
 
-    dialog = Dialog.from_file("my_dialog.json")
+Want it to sound like a phone call, or a noisy room? Use a preset:
 
-    # Convert to audio with default settings (Kokoro TTS)
-    audio_dialog = dialog.to_audio()
+.. code-block:: python
 
-    # Or customize the audio generation
-    audio_dialog = dialog.to_audio(
-        perform_room_acoustics=True,
-        audio_file_format="mp3",
-        re_sampling_rate=16000,
-    )
+    audio = dialog.to_audio(preset="call_center")  # also: "room", "far_field", "hard", ...
 
 .. tip::
-   See the `audio tutorials <https://github.com/idiap/sdialog/tree/main/tutorials/01_audio>`_ for examples including acoustic simulation, room generation, and voice databases. Full documentation is available at `Audio Generation <https://sdialog.readthedocs.io/en/latest/sdialog/index.html#audio-generation>`_.
+   Voices, pauses, overlaps, noise, stereo output, batch generation and more: see the `audio quickstart tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/audio/0.quickstart.ipynb>`_; to choose the room (size, materials, microphone and speaker positions), the `rooms and acoustics tutorial <https://github.com/idiap/sdialog/blob/main/tutorials/audio/1.rooms_and_acoustics.ipynb>`_; and the `Audio Generation <https://sdialog.readthedocs.io/en/latest/sdialog/index.html#audio-generation>`_ documentation.
 
 
 Project Vision & Community Call

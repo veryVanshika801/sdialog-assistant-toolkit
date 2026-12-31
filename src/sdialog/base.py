@@ -1,296 +1,327 @@
 """
-Base classes for SDialog.
+Model foundations for sdialog root module.
 
-Provides base classes for personas, metadata, and other core components.
+Provides:
+
+  - Metadata: common provenance fields (version, timestamp, ids).
+  - BaseAttributeModel: pydantic-based abstract base for persona/context-like objects
+    with cloning, serialization, and dynamic subclass discovery utilities.
 """
+# SPDX-FileCopyrightText: Copyright © 2025 Idiap Research Institute <contact@idiap.ch>
+# SPDX-FileContributor: Sergio Burdisso <sergio.burdisso@idiap.ch>
+# SPDX-License-Identifier: MIT
+import os
+import sys
+import json
+import inspect
 
-import uuid
-from datetime import datetime
-from typing import Any, Dict, Optional, Type, TypeVar
-from pydantic import BaseModel, Field, field_validator
+from abc import ABC
 
-T = TypeVar("T", bound="BaseAttributeModel")
+from print_color import print as cprint
+from typing import Union, Optional, Dict
+from pydantic import BaseModel, Field, ConfigDict
+
+from .util import _get_dynamic_version, get_timestamp, get_universal_id, camel_or_snake_to_words, remove_newlines
+
+# Global cache for AttributeModel subclass lookup
+_OBJECT_CLASS_MAP = None
+
+
+def _build_attribute_model_class_map():
+    """
+    Build (once) and return a mapping {className: Class} for all BaseAttributeModel subclasses
+    discovered in any already-imported module that references the same BaseAttributeModel object.
+
+    :return: Mapping from subclass name to the subclass type.
+    :rtype: dict
+    """
+    global _OBJECT_CLASS_MAP
+    if _OBJECT_CLASS_MAP is not None:
+        return _OBJECT_CLASS_MAP
+
+    target_attrmodel = globals().get("BaseAttributeModel")
+    modules = set()
+
+    # Collect every loaded module whose AttributeModel symbol points to the same class object
+    for m in list(sys.modules.values()):
+        if not m:
+            continue
+        try:
+            if getattr(m, "BaseAttributeModel", None) is target_attrmodel:
+                modules.add(m)
+        except Exception:
+            continue
+
+    cls_map = {}
+    for _m in modules:
+        try:
+            for _, cls in inspect.getmembers(_m, inspect.isclass):
+                if target_attrmodel and cls is not target_attrmodel and issubclass(cls, target_attrmodel):
+                    cls_map[cls.__name__] = cls
+        except Exception:
+            continue
+
+    _OBJECT_CLASS_MAP = cls_map
+    return _OBJECT_CLASS_MAP
 
 
 class Metadata(BaseModel):
-    """Metadata for tracking object lineage and versioning."""
-    
-    version: str = "0.1.0"
-    timestamp: str = Field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")
-    model: Dict[str, Any] = Field(default_factory=dict)
+    """
+    Metadata class for object, context and other objects.
+
+    :param version: Version of the object format (matches sdialog version).
+    :type version: Optional[str]
+    :param timestamp: Timestamp of when the object was generated.
+    :type timestamp: Optional[str]
+    :param model: The model used to generate the object.
+    :type model: Optional[str]
+    :param seed: The random seed used for object generation.
+    :type seed: Optional[int]
+    :param id: Unique identifier for the object.
+    :type id: Optional[Union[int, str]]
+    :param parentId: ID of the parent object, if any.
+    :type parentId: Optional[Union[int, str]]
+    :param notes: Free-text notes or comments about the generated object.
+    :type notes: Optional[str]
+    :param className: The class name of the object (a subclass of BaseAttributeModel).
+    :type className: str
+    """
+    version: Optional[str] = Field(default_factory=_get_dynamic_version)
+    timestamp: Optional[str] = Field(default_factory=get_timestamp)
+    model: Optional[Union[str, Dict]] = None
     seed: Optional[int] = None
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    parentId: Optional[str] = None
-    className: str = ""
+    id: Optional[Union[int, str]] = Field(default_factory=get_universal_id)
+    parentId: Optional[Union[int, str]] = None
+    className: str = None
     notes: Optional[str] = None
 
 
-class BaseAttributeModel(BaseModel):
+class BaseAttributeModel(BaseModel, ABC):
     """
-    Base class for all attribute-based models (personas, contexts, etc.).
-    
-    Provides common functionality for serialization, cloning, and metadata tracking.
+    Base class for defining an attribute-based object.
+
+    Features:
+
+      - Strict field control.
+      - Automatic static attributes() helper listing declared fields.
+      - Metadata tracking (id, parentId, version, timestamp).
+      - Clone with optional field overrides and proper lineage linkage.
+      - JSON / prompt serialization helpers.
     """
-    
+    model_config = ConfigDict(extra='forbid')
     _metadata: Optional[Metadata] = None
-    
-    def __init__(self, **data: Any) -> None:
-        super().__init__(**data)
-        self._metadata = Metadata(className=self.__class__.__name__)
-    
-    @property
-    def metadata(self) -> Optional[Metadata]:
-        """Get the metadata object."""
-        return self._metadata
-    
-    @metadata.setter
-    def metadata(self, value: Optional[Metadata]) -> None:
-        self._metadata = value
-    
+
+    # Automatically inject a staticmethod attributes() into every subclass
+    def __init_subclass__(cls, **kwargs):
+        """Injects a static attributes(print=False) helper into every subclass."""
+        super().__init_subclass__(**kwargs)
+
+        def _attributes(_cls=cls, print=False):
+            """
+            List (or pretty-print) public attribute field names for this subclass.
+
+            :param print: If True, pretty-prints instead of returning the list.
+            :type print: bool
+            :return: List of attribute names (if print=False).
+            :rtype: List[str] | None
+            """
+            items = []
+            for name, _ in _cls.model_fields.items():
+                if name.startswith("_"):
+                    continue
+                items.append(name)
+
+            if print:
+                cprint(f"--- {_cls.__name__} Begins ---", color="magenta", format="bold")
+                for attr in items:
+                    cprint("", tag=attr, tag_color="red", color="white")
+                cprint(f"--- {_cls.__name__} Ends ---", color="magenta", format="bold")
+            else:
+                return items
+
+        cls.attributes = staticmethod(_attributes)
+
+    def clone(self, new_id: int = None, **kwargs) -> "BaseAttributeModel":
+        """
+        Create a deep copy of this object with optional attribute overrides.
+
+        Metadata handling:
+
+          - parentId of clone = original id (if present).
+          - id of clone = new_id if provided else a new universal id.
+          - Other metadata fields are copied.
+
+        :param new_id: Optional new unique id for the clone.
+        :type new_id: Optional[int]
+        :param kwargs: Field overrides applied to the cloned instance.
+        :type kwargs: Any
+        :return: Independent cloned instance.
+        :rtype: BaseAttributeModel
+        """
+        data = self.json()
+        data.update(kwargs)
+        if "_metadata" in data:
+            del data["_metadata"]  # to avoid model validation issues
+        new_object = self.__class__(**data)
+        if self._metadata:
+            new_object._metadata = self._metadata.model_copy()
+            new_object._metadata.parentId = self._metadata.id if self._metadata.id else None
+            new_object._metadata.id = new_id if new_id is not None else get_universal_id()
+        else:
+            new_object._metadata = Metadata(className=self.__class__.__name__,
+                                            id=new_id if new_id is not None else get_universal_id(),
+                                            parentId=self._metadata.id if self._metadata else None)
+        return new_object
+
     def description(self) -> str:
         """
-        Generate a human-readable description of the object.
-        
-        Returns:
-            String description
+        Returns a string description of the object's attributes.
+
+        :return: Description of the object.
+        :rtype: str
         """
-        fields = []
-        for field_name, field_value in self.model_dump().items():
-            if field_value is not None and field_name != "_metadata":
-                fields.append(f"{field_name.replace('_', ' ').title()}: {field_value}")
-        return "\n".join(fields)
-    
-    def print(self) -> None:
-        """Print the description to stdout."""
-        print(self.description())
-    
-    def json(self, string: bool = False) -> Union[Dict[str, Any], str]:
+        return "\n".join(f"* {camel_or_snake_to_words(key).capitalize()}: {value}"
+                         for key, value in self.__dict__.items()
+                         if value not in [None, ""])
+
+    def __str__(self) -> str:
         """
-        Serialize to JSON.
-        
-        Args:
-            string: If True, return JSON string; otherwise return dict
-            
-        Returns:
-            JSON representation
+        Returns the string representation of the object.
+
+        :return: Description of the object.
+        :rtype: str
         """
-        data = self.model_dump()
-        if self._metadata:
+        return self.description()
+
+    def print(self):
+        """
+        Pretty-prints the object, including its metadata information.
+        """
+        object_name = self.__class__.__name__
+        if hasattr(self, "_metadata") and self._metadata is not None:
+            for key, value in self._metadata.model_dump().items():
+                if value not in [None, ""]:
+                    cprint(remove_newlines(value), tag=key, tag_color="purple", color="magenta", format="bold")
+        cprint(f"--- {object_name} Begins ---", color="magenta", format="bold")
+        for key, value in self.__dict__.items():
+            if key == "_metadata":
+                continue
+            cprint(remove_newlines(value),
+                   tag=camel_or_snake_to_words(key).capitalize(),
+                   tag_color="red",
+                   color="grey")
+        cprint(f"--- {object_name} Ends ---", color="magenta", format="bold")
+
+    def json(self, string: bool = False, indent=2, output_metadata: bool = True):
+        """
+        Serializes the object to JSON.
+
+        :param string: If True, returns a JSON string; otherwise, returns a dict.
+        :type string: bool
+        :param indent: Indentation level for pretty-printing.
+        :type indent: int
+        :param output_metadata: Include the metadata in the serialization.
+        :type output_metadata: bool
+        :return: The serialized object.
+        :rtype: Union[str, dict]
+        """
+        data = {key: value for key, value in self.__dict__.items() if value not in [None, ""]}
+        if self._metadata and output_metadata:
             data["_metadata"] = self._metadata.model_dump()
-        
-        if string:
-            import json
-            return json.dumps(data, indent=2)
-        return data
-    
-    def to_file(self, path: str) -> None:
-        """
-        Save to a JSON file.
-        
-        Args:
-            path: File path to save to
-        """
-        import json
-        with open(path, "w") as f:
-            json.dump(self.json(), f, indent=2)
-    
-    @classmethod
-    def from_file(cls: Type[T], path: str) -> T:
-        """
-        Load from a JSON file.
-        
-        Args:
-            path: File path to load from
-            
-        Returns:
-            New instance of the class
-        """
-        import json
-        with open(path, "r") as f:
-            data = json.load(f)
-        return cls.from_dict(data)
-    
-    @classmethod
-    def from_dict(cls: Type[T], data: Dict[str, Any], model_class: Optional[Type[T]] = None) -> T:
-        """
-        Create instance from dictionary.
-        
-        Args:
-            data: Dictionary with field values
-            model_class: Optional model class (defaults to cls)
-            
-        Returns:
-            New instance
-        """
-        target_class = model_class or cls
-        metadata = data.pop("_metadata", None)
-        instance = target_class(**data)
-        if metadata:
-            instance._metadata = Metadata(**metadata)
-        return instance
-    
-    def clone(self: T, **changes: Any) -> T:
-        """
-        Create a deep copy with optional modifications.
-        
-        Args:
-            **changes: Fields to modify in the clone
-            
-        Returns:
-            Cloned instance
-        """
-        data = self.model_dump()
-        data.update(changes)
-        clone = self.__class__(**data)
-        if self._metadata:
-            clone._metadata = Metadata(
-                version=self._metadata.version,
-                timestamp=datetime.utcnow().isoformat() + "Z",
-                model=self._metadata.model,
-                seed=self._metadata.seed,
-                id=str(uuid.uuid4()),
-                parentId=self._metadata.id,
-                className=self._metadata.className,
-                notes=self._metadata.notes,
-            )
-        return clone
-    
-    @classmethod
-    def attributes(cls) -> Dict[str, Any]:
-        """
-        Get the attributes/fields of the model.
-        
-        Returns:
-            Dictionary of field names and their default values
-        """
-        return {name: field.default for name, field in cls.model_fields.items()}
+        return json.dumps(data, indent=indent) if string else data
 
+    def prompt(self) -> str:
+        """
+        Returns the textual representation of the object, used as part of the system prompt.
 
-class BaseAttributeModelGenerator:
-    """
-    Base generator for creating instances of BaseAttributeModel subclasses.
-    
-    Supports generating diverse instances by specifying attribute values,
-    ranges, lists, or callable functions.
-    """
-    
-    def __init__(
-        self,
-        model_class: Type[BaseAttributeModel],
-        generated_attributes: Optional[Dict[str, Any]] = None,
-        model: Optional[str] = None,
-    ) -> None:
+        :return: JSON string without metadata (intended for prompt inclusion).
+        :rtype: str
         """
-        Initialize the generator.
-        
-        Args:
-            model_class: The class to generate instances of
-            generated_attributes: Dict of attribute names to generation specs
-            model: Optional LLM model string
+        return self.json(string=True, output_metadata=False)
+
+    def to_file(self, path: str, makedir: bool = True):
         """
-        self.model_class = model_class
-        self.generated_attributes = generated_attributes or {}
-        self.model = model or config["llm"]["model"]
-        self._fixed_values: Dict[str, Any] = {}
-        self._list_values: Dict[str, list] = {}
-        self._callable_values: Dict[str, callable] = {}
-        self._range_values: Dict[str, tuple] = {}
-        self._template_values: Dict[str, str] = {}
-        
-        # Process generated_attributes
-        for attr, spec in self.generated_attributes.items():
-            self.set(**{attr: spec})
-    
-    def set(self, **kwargs: Any) -> None:
+        Saves the object to a file in either JSON or plain text format.
+
+        :param path: Output file path.
+        :type path: str
+        :param makedir: If True, creates parent directories as needed.
+        :type makedir: bool
         """
-        Set generation specifications for attributes.
-        
-        Args:
-            **kwargs: Attribute names mapped to generation specs.
-                     Specs can be:
-                     - Fixed value: directly assigned
-                     - List: randomly chosen from list
-                     - Callable: function called with current attributes
-                     - Range string: "{{min-max}}" for integers
-                     - Template string: "{{txt:path}}" or "{{csv:col:path}}"
+        if makedir and os.path.split(path)[0]:
+            os.makedirs(os.path.split(path)[0], exist_ok=True)
+
+        if self._metadata is None:
+            self._metadata = Metadata(className=self.__class__.__name__)
+
+        with open(path, "w") as writer:
+            writer.write(self.json(string=True))
+
+    @staticmethod
+    def from_file(path: str, object_class: Optional["BaseAttributeModel"] = None):
         """
-        for attr, spec in kwargs.items():
-            if isinstance(spec, str):
-                if spec.startswith("{{") and spec.endswith("}}"):
-                    # Template or range
-                    inner = spec[2:-2]
-                    if "-" in inner and inner.replace("-", "").isdigit():
-                        # Range like "{{18-99}}"
-                        parts = inner.split("-")
-                        self._range_values[attr] = (int(parts[0]), int(parts[1]))
-                    elif inner.startswith("txt:"):
-                        # Text file template
-                        self._template_values[attr] = spec
-                    elif inner.startswith("csv:") or inner.startswith("tsv:"):
-                        # CSV/TSV template
-                        self._template_values[attr] = spec
-                    else:
-                        self._fixed_values[attr] = spec
+        Load an object from a JSON file.
+
+        :param path: Path to file.
+        :type path: str
+        :param object_class: Optional explicit subclass to force (bypasses className dispatch).
+        :type object_class: Optional[BaseAttributeModel]
+        :return: Loaded instance.
+        :rtype: BaseAttributeModel
+        :raises ValueError: If metadata/className is missing or unknown.
+        """
+        return BaseAttributeModel.from_json(open(path, "r", encoding="utf-8").read(), object_class)
+
+    @staticmethod
+    def from_dict(data: dict, object_class: Optional["BaseAttributeModel"] = None):
+        """
+        Create an object instance from a dictionary.
+
+        Dispatch rules:
+
+          - If object_class is provided and is a BaseAttributeModel subclass, it is used directly.
+          - Else uses _metadata.className to resolve a registered subclass.
+
+        :param data: Source dictionary (must include _metadata.className).
+        :type data: dict
+        :param object_class: Optional explicit subclass.
+        :type object_class: Optional[BaseAttributeModel]
+        :return: Instantiated object.
+        :rtype: BaseAttributeModel
+        :raises ValueError: If className missing or cannot be resolved.
+        """
+        # Assign to "object" the instance of the right class using the ``className``
+        if "_metadata" in data and "className" in data["_metadata"] and data["_metadata"]["className"]:
+            object_class_name = data["_metadata"]["className"]
+            metadata = Metadata(**data["_metadata"])
+            del data["_metadata"]  # to avoid model_validate(data) issues
+            if object_class and issubclass(object_class, BaseAttributeModel):
+                # If the user provided a specific class, use it
+                object = object_class.model_validate(data)
+                object._metadata = metadata
+                return object
+            else:  # Assuming the class name is from one of the built-in classes
+                object_class_map = _build_attribute_model_class_map()
+                object_class = object_class_map.get(object_class_name)
+                if object_class:
+                    object = object_class.model_validate(data)
+                    object._metadata = metadata
+                    return object
                 else:
-                    self._fixed_values[attr] = spec
-            elif isinstance(spec, list):
-                self._list_values[attr] = spec
-            elif callable(spec):
-                self._callable_values[attr] = spec
-            else:
-                self._fixed_values[attr] = spec
-    
-    def generate(self, n: int = 1, seed: Optional[int] = None) -> Union[BaseAttributeModel, list]:
-        """
-        Generate one or more instances.
-        
-        Args:
-            n: Number of instances to generate
-            seed: Random seed for reproducibility
-            
-        Returns:
-            Single instance or list of instances
-        """
-        import random
-        if seed is not None:
-            random.seed(seed)
-        
-        results = []
-        for _ in range(n):
-            attrs = {}
-            
-            # Fixed values
-            attrs.update(self._fixed_values)
-            
-            # List values
-            for attr, values in self._list_values.items():
-                attrs[attr] = random.choice(values)
-            
-            # Range values
-            for attr, (min_val, max_val) in self._range_values.items():
-                attrs[attr] = random.randint(min_val, max_val)
-            
-            # Callable values (may depend on other attributes)
-            for attr, func in self._callable_values.items():
-                attrs[attr] = func(**attrs)
-            
-            # Template values (simplified - would need file loading in real impl)
-            for attr, template in self._template_values.items():
-                attrs[attr] = f"[template: {template}]"
-            
-            instance = self.model_class(**attrs)
-            if seed is not None:
-                if instance._metadata:
-                    instance._metadata.seed = seed
-            results.append(instance)
-        
-        return results[0] if n == 1 else results
-    
-    @classmethod
-    def from_dict(cls, data: Dict[str, Any], model_class: Type[BaseAttributeModel]) -> "BaseAttributeModelGenerator":
-        """Create generator from dictionary (placeholder)."""
-        return cls(model_class)
+                    raise ValueError(f"Unknown object class given in the `className` field: {object_class_name}.")
+        else:
+            raise ValueError("Metadata with `className` is required to create an object from a dict or json.")
 
+    @staticmethod
+    def from_json(json_str: str, object_class: Optional["BaseAttributeModel"] = None):
+        """
+        Create an object instance from a JSON string.
 
-# Import config here to avoid circular imports
-from .config import config
+        :param json_str: JSON serialization including _metadata.className.
+        :type json_str: str
+        :param object_class: Optional explicit subclass override.
+        :type object_class: Optional[BaseAttributeModel]
+        :return: Instantiated object.
+        :rtype: BaseAttributeModel
+        """
+        return BaseAttributeModel.from_dict(json.loads(json_str), object_class)

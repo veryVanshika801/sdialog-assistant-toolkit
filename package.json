@@ -1,0 +1,35 @@
+{
+  "name": "sdialog",
+  "version": "0.8.3",
+  "description": "OpenAI-compatible REST API and Web Chat GUI for SDialog conversational agents",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "dev": "node server/index.js",
+    "start": "node server/index.js",
+    "build": "vite build --config frontend/vite.config.js",
+    "lint": "node --check server/index.js && node --check server/config.js && node --check server/services/pythonBridge.js && node --check server/services/authService.js && node --check server/storage/persistentStore.js",
+    "test:server": "node --test server/tests/server.test.js",
+    "test:frontend": "node --test frontend/tests/frontend.test.js",
+    "test": "npm run test:server && npm run test:frontend"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "autoprefixer": "^10.7.1",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^5.1.0",
+    "lucide-react": "^1.96.0",
+    "postcss": "^8.5.35",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "recharts": "^3.11.3",
+    "tailwindcss": "3.4.17",
+    "vite": "^8.4.6"
+  },
+  "license": "MIT"
+}

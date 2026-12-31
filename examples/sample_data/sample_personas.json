@@ -1,0 +1,24 @@
+{
+  "label": "DEMONSTRATION DATA",
+  "note": "Sample personas for SDialog Studio demo mode only.",
+  "items": [
+    {
+      "id": "persona_ava",
+      "name": "Ava Chen",
+      "role": "Senior Support Agent",
+      "language": "English",
+      "communication_style": "empathetic and structured",
+      "politeness": "high",
+      "is_demo": true
+    },
+    {
+      "id": "persona_riley",
+      "name": "Riley Patel",
+      "role": "Customer (Billing Dispute)",
+      "language": "English",
+      "communication_style": "direct but courteous",
+      "politeness": "medium",
+      "is_demo": true
+    }
+  ]
+}

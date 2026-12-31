@@ -20,7 +20,7 @@ python:
   install:
     - requirements: docs/requirements.txt
     - requirements: requirements.txt
-    - requirements: requirements-audio.txt
+    # requirements-audio.txt is not installed: its heavy TTS stack is mocked in docs/conf.py
 
 # Optionally build your docs in additional formats such as PDF and ePub
 formats: []

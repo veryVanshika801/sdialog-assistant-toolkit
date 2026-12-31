@@ -1,0 +1,5 @@
+{
+  "name": "SDialog",
+  "description": "OpenAI-compatible REST API and Web Chat GUI for SDialog conversational agents.",
+  "requestFramePermissions": []
+}

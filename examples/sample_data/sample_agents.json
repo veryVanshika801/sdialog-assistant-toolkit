@@ -1,0 +1,24 @@
+{
+  "label": "DEMONSTRATION DATA",
+  "note": "Sample agents for SDialog Studio demo mode only.",
+  "items": [
+    {
+      "id": "agent_support",
+      "name": "Support",
+      "persona_id": "persona_ava",
+      "model_name": "openai:gpt-4.1",
+      "tools": ["verify_account", "refund"],
+      "orchestrators": ["SimpleReflexOrchestrator"],
+      "is_demo": true
+    },
+    {
+      "id": "agent_customer",
+      "name": "Customer",
+      "persona_id": "persona_riley",
+      "model_name": "openai:gpt-4.1",
+      "tools": [],
+      "orchestrators": [],
+      "is_demo": true
+    }
+  ]
+}

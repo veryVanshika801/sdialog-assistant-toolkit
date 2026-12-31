@@ -1,0 +1,33 @@
+services:
+  python_service:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.python
+    env_file:
+      - ../.env.example
+    environment:
+      DEMO_MODE: "true"
+    ports:
+      - "8000:8000"
+
+  server:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.server
+    depends_on:
+      - python_service
+    environment:
+      PORT: "3000"
+      PYTHON_SERVICE_URL: "http://python_service:8000"
+      DEMO_MODE: "true"
+    ports:
+      - "3000:3000"
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.frontend
+    depends_on:
+      - server
+    ports:
+      - "8080:80"
