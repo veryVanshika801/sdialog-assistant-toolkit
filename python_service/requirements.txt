@@ -5,4 +5,4 @@ python-dotenv>=1.0.0
 httpx>=0.27.0
 pytest>=8.0.0
 # Original SDialog package (install from repository root via `pip install -e ..`)
--e ..
+-e .
